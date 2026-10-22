@@ -1,0 +1,14 @@
+<section class="card highlight">
+  <h2>Bienvenido de vuelta 👋</h2>
+  <p class="small">Entra para revisar historial y continuar tus partidas.</p>
+  <form method="post" action="/login" class="form">
+    <label>Email
+      <input type="email" name="email" required autocomplete="email" />
+    </label>
+    <label>Contraseña
+      <input type="password" name="password" required autocomplete="current-password" />
+    </label>
+    <button class="btn primary" type="submit">Entrar</button>
+  </form>
+  <p class="small">Si configuras Google OAuth en <code>.env</code>, también puedes usar <a href="/auth/google_oauth2">Google</a>.</p>
+</section>

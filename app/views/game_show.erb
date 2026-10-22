@@ -1,0 +1,532 @@
+<section class="card highlight">
+  <div class="card-header">
+    <h2><%= @game.title %> 🃏</h2>
+    <% if @game.status == "finished" %>
+      <span class="pill status-finished">finalizada</span>
+    <% else %>
+      <span class="pill status-progress">en curso</span>
+    <% end %>
+  </div>
+  <p class="small">Fecha: <%= @game.played_at.strftime('%Y-%m-%d %H:%M') %></p>
+  <p class="small">Rondas planificadas: <%= @round_templates.join(', ') %></p>
+  <p class="small">Reglas: As <%= @rules['ace_points'] %>, Joker <%= @rules['joker_points'] %>, Monos <%= @rules['monkey_mode'] %></p>
+
+  <div class="kpis">
+    <div class="kpi"><span class="small">Jugadores</span><strong><%= @players.size %></strong></div>
+    <div class="kpi"><span class="small">Rondas jugadas</span><strong><%= @rounds.size %></strong></div>
+    <div class="kpi"><span class="small">Próxima ronda</span><strong><%= @round_plan[:round_number] %></strong></div>
+    <div class="kpi"><span class="small">Estado</span><strong><%= @game.status == 'finished' ? 'Cerrada' : 'Activa' %></strong></div>
+  </div>
+</section>
+
+<% if @game.status == 'finished' %>
+  <section class="card finished-celebration">
+    <h3>Partida finalizada ✅</h3>
+    <p class="small">Ranking final: menor puntaje gana.</p>
+    <% podium_size = @players.size >= 4 ? 3 : 1 %>
+    <% podium = @leaderboard.first(podium_size) %>
+    <% if podium.any? %>
+      <div class="podium <%= 'podium-full' if podium.size >= 3 %>">
+        <% podium.each_with_index do |entry, index| %>
+          <% labels = ['Ganador', 'Segundo lugar', 'Tercer lugar'] %>
+          <div class="podium-place podium-place-<%= index + 1 %>">
+            <span class="podium-rank"><%= index + 1 %></span>
+            <div>
+              <span class="small"><%= labels[index] %></span>
+              <strong><%= entry[:player].name %></strong>
+              <span class="small"><%= entry[:score] %> puntos</span>
+            </div>
+          </div>
+        <% end %>
+      </div>
+    <% end %>
+    <p class="small">No se pueden agregar más rondas en esta partida.</p>
+    <form method="post" action="<%= game_path(@game) %>/rematch" class="form">
+      <button class="btn secondary" type="submit">🔁 Revancha con los mismos jugadores</button>
+    </form>
+  </section>
+<% else %>
+  <% if @round_wizard.nil? %>
+    <% _last_round = @round_plan[:base_round] && @round_plan[:next_type_after].nil? %>
+    <section class="card<%= ' last-round-card' if _last_round %>">
+      <% if @round_plan[:base_round] %>
+        <h3>Iniciar próxima ronda 🎯</h3>
+        <p class="small">La secuencia base es automática para mantener el orden competitivo.</p>
+        <p>Ronda: <strong><%= @round_plan[:round_number] %></strong><% if _last_round %> <span class="last-round-tag">🔥 ¡Última ronda! Que cada punto cuente.</span><% end %></p>
+        <p>Tipo actual: <strong><%= @round_plan[:round_type] %></strong></p>
+        <% if @round_plan[:next_type_after] %>
+          <p class="small">Después sigue: <%= @round_plan[:next_type_after] %></p>
+        <% end %>
+
+        <form method="post" action="<%= game_path(@game) %>/rounds/start" class="form" data-ajax>
+          <button class="btn primary" type="submit">Comenzar ronda</button>
+        </form>
+      <% else %>
+        <h3>Partida lista para finalizar</h3>
+        <p class="ok">Las rondas base ya están completas. Lo normal ahora es cerrar la partida.</p>
+
+        <form method="post" action="<%= game_path(@game) %>/finish" class="form" data-ajax>
+          <button class="btn primary" type="submit">Finalizar partida</button>
+        </form>
+
+        <details class="extra-round-suggestion">
+          <summary>Agregar ronda extra</summary>
+          <form method="post" action="<%= game_path(@game) %>/rounds/start" class="form" data-ajax>
+            <label>Tipo de ronda extra
+              <select name="round_type" required>
+                <% @round_templates.each do |r| %>
+                  <option value="<%= r %>"><%= r %></option>
+                <% end %>
+                <option value="cuatro trios">cuatro trios</option>
+              </select>
+            </label>
+            <button class="btn tertiary" type="submit">Comenzar ronda extra</button>
+          </form>
+        </details>
+      <% end %>
+    </section>
+  <% else %>
+    <% _wizard_last_round = @round_wizard['round_number'].to_i == @round_templates.size %>
+    <section class="card<%= ' last-round-card' if _wizard_last_round %>">
+      <div class="card-header">
+        <h3>Ronda <%= @round_wizard['round_number'] %> · <%= @round_wizard['round_type'] %><% if _wizard_last_round %> <span class="last-round-tag">🔥 última</span><% end %></h3>
+        <span class="pill status-progress">Jugador <%= @wizard_player.position %>/<%= @players.size %></span>
+      </div>
+      <p class="small">Turno actual: <strong><%= @wizard_player.name %></strong></p>
+      <% if @winner_position %>
+        <p class="ok">🏅 Ganador ya marcado: jugador <strong><%= @winner_position %></strong>.</p>
+      <% end %>
+      <% if @force_winner_for_current %>
+        <p class="warn">Este jugador debe marcarse como ganador para cerrar la ronda (0 puntos).</p>
+      <% end %>
+
+      <form method="post" action="<%= game_path(@game) %>/rounds/player/confirm_cards" enctype="multipart/form-data" class="form" id="player-submit-form" data-ajax>
+        <input type="hidden" id="game_id" value="<%= @game.public_slug || @game.id %>" />
+        <% unless @force_winner_for_current %>
+          <div class="field-label">
+            <span>Método de ingreso</span>
+            <div class="segmented-control" role="radiogroup" aria-label="Método de ingreso">
+              <button type="button" class="segment-btn is-active" data-entry-mode-option="scanner" role="radio" aria-checked="true">Cámara</button>
+              <button type="button" class="segment-btn" data-entry-mode-option="manual_cards" role="radio" aria-checked="false">Cartas</button>
+              <button type="button" class="segment-btn" data-entry-mode-option="manual_points" role="radio" aria-checked="false">Puntos</button>
+            </div>
+          </div>
+          <input type="hidden" name="entry_mode" id="entry_mode_hidden" value="scanner" />
+        <% else %>
+          <input type="hidden" name="entry_mode" value="manual_points" />
+        <% end %>
+
+        <div id="mode_manual_cards" class="mode-block" style="display:none;">
+          <label>Cartas manuales
+            <input type="text" name="manual_cards_text" placeholder="A, 7, J" />
+          </label>
+        </div>
+
+        <div id="mode_manual_points" class="mode-block" style="display:none;">
+          <label>Puntos manuales
+            <input type="number" name="manual_points" min="0" value="0" />
+          </label>
+        </div>
+
+        <div id="mode_scanner" class="mode-block" style="display:none;">
+          <div class="scanner-wrap" id="scanner_wrap">
+            <video id="scanner_video" autoplay playsinline muted></video>
+          </div>
+          <canvas id="scanner_capture" style="display:none;"></canvas>
+          <p class="small scanner-status" id="scanner_status">Iniciando cámara…</p>
+          <div id="scanner_result" class="scanner-result" style="display:none;">
+            <p id="scanner_result_cards" class="photo-result-ranks"></p>
+            <div class="action-row">
+              <button class="btn primary" type="button" id="scanner_confirm_btn">Confirmar y continuar</button>
+              <button class="btn tertiary" type="button" id="scanner_retry_btn">Reintentar</button>
+            </div>
+          </div>
+        </div>
+
+        <% unless @force_winner_for_current %>
+          <button class="btn primary" type="submit" id="player_submit_btn" style="display:none;">Guardar jugador y continuar</button>
+        <% end %>
+      </form>
+
+      <% if @force_winner_for_current || !@winner_position %>
+        <form method="post" action="<%= game_path(@game) %>/rounds/player/confirm_cards" class="form winner-form" data-ajax>
+          <input type="hidden" name="entry_mode" value="winner" />
+          <input type="hidden" name="mark_winner" value="1" />
+          <button class="btn ghost" type="submit">🏅 Marcar ganador de la ronda (0 puntos)</button>
+        </form>
+      <% end %>
+
+      <form method="post" action="<%= game_path(@game) %>/rounds/cancel" class="form cancel-form" data-ajax>
+        <button class="btn danger" type="submit">Cancelar ronda</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h3>Jugadores en esta ronda</h3>
+      <ul class="list-clean">
+        <% @players.each do |player| %>
+          <% pdata = (@round_wizard['players_data'] || {})[player.position.to_s] %>
+          <% is_current = player.position == @wizard_player.position %>
+          <li class="player-round-item">
+            <div class="player-round-info">
+              <strong><%= player.name %></strong>
+              <% if is_current %>
+                <span class="pill status-progress">en curso</span>
+              <% elsif pdata %>
+                <% if pdata['entry_mode'] == 'winner' %>
+                  <span class="pill status-finished">ganador · 0 pts</span>
+                <% else %>
+                  <span class="small"><%= pdata['points'] %> pts<% if Array(pdata['cards']).any? %> · <%= Array(pdata['cards']).join(', ') %><% end %></span>
+                <% end %>
+              <% else %>
+                <span class="small muted">pendiente</span>
+              <% end %>
+            </div>
+            <% unless is_current %>
+              <form method="post" action="<%= game_path(@game) %>/rounds/player/select" class="inline-form" data-ajax>
+                <input type="hidden" name="player_position" value="<%= player.position %>" />
+                <button class="btn ghost btn-sm" type="submit"><%= pdata ? 'Corregir' : 'Cargar' %></button>
+              </form>
+            <% end %>
+          </li>
+        <% end %>
+      </ul>
+    </section>
+  <% end %>
+<% end %>
+
+<% if @rounds.any? %>
+  <section class="card score-recap-card">
+    <h3><%= @game.status == 'finished' ? 'Puntaje final' : 'Puntaje parcial' %></h3>
+    <p class="small">Menor puntaje va primero.</p>
+    <div class="score-recap-list">
+      <% @leaderboard.each_with_index do |entry, index| %>
+        <div class="score-recap-item <%= 'is-winner' if index == 0 && @game.status == 'finished' %>">
+          <span class="score-recap-rank"><%= index + 1 %></span>
+          <strong><%= entry[:player].name %></strong>
+          <span><%= entry[:score] %> pts</span>
+        </div>
+      <% end %>
+    </div>
+  </section>
+<% end %>
+
+<section class="card">
+  <h3>Resumen por ronda</h3>
+  <p class="small">Puntos de ronda y acumulado por jugador.</p>
+  <% if @rounds.empty? %>
+    <p class="small">No hay rondas cargadas todavía.</p>
+  <% else %>
+    <% @rounds.each do |round| %>
+      <article class="round">
+        <div class="round-header">
+          <h4>Ronda <%= round.round_number %></h4>
+          <span class="small"><%= round.round_type %></span>
+        </div>
+        <div class="round-score-grid">
+          <% @players.each do |player| %>
+            <% rs = round.round_scores_dataset.where(player_position: player.position).first %>
+            <% accumulated = @scoreboard[:by_round].dig(round.id, player.position) || rs.accumulated_points %>
+            <% cards = rs.detected_cards_json ? JSON.parse(rs.detected_cards_json) : [] %>
+            <div class="round-score-item">
+              <div class="round-score-main">
+                <strong><%= player.name %></strong>
+                <% if rs.entry_mode == 'winner' %>
+                  <span class="pill status-finished">ganador</span>
+                <% end %>
+              </div>
+              <span class="round-score-points"><%= rs.points %> pts</span>
+              <span class="small">acum. <%= accumulated %></span>
+              <% if rs.entry_mode == 'winner' %>
+                <span class="small">0 puntos</span>
+              <% elsif cards.any? %>
+                <span class="small">cartas: <%= cards.join(', ') %></span>
+              <% end %>
+              <% if rs.hand_photo_path %>
+                <a class="small" href="<%= rs.hand_photo_path %>" target="_blank">foto</a>
+              <% end %>
+            </div>
+          <% end %>
+        </div>
+      </article>
+    <% end %>
+  <% end %>
+</section>
+
+<% if @game.status != 'finished' && (@round_wizard || @round_plan[:base_round]) %>
+  <%
+    _recorded   = @round_wizard ? (@round_wizard['players_data'] || {}).keys.size : 0
+    _total      = @players.size
+    _incomplete = @round_wizard && _recorded < _total
+  %>
+  <form method="post" action="<%= game_path(@game) %>/finish" class="form" id="early-finish-form" data-ajax>
+    <button class="btn danger" type="button" id="early-finish-btn">Finalizar partida</button>
+  </form>
+
+  <% if _incomplete %>
+  <dialog id="early-finish-dialog" class="confirm-dialog" aria-labelledby="early-finish-title">
+    <div class="confirm-dialog-body">
+      <h3 id="early-finish-title">¿Finalizar sin completar la ronda?</h3>
+      <p class="small">Faltan <strong><%= _total - _recorded %> de <%= _total %> jugadores</strong> por registrar en la ronda actual. Sus puntajes de esta ronda no se guardarán.</p>
+      <div class="action-row confirm-actions">
+        <button type="button" class="btn tertiary" id="early-finish-cancel">Continuar la ronda</button>
+        <button type="submit" form="early-finish-form" class="btn danger">Sí, finalizar partida</button>
+      </div>
+    </div>
+  </dialog>
+  <% end %>
+<% end %>
+
+<script>
+(function () {
+  var form = document.getElementById('player-submit-form');
+  if (!form) return;
+
+  var blocks = {
+    scanner: document.getElementById('mode_scanner'),
+    manual_cards: document.getElementById('mode_manual_cards'),
+    manual_points: document.getElementById('mode_manual_points')
+  };
+  var modeButtons = Array.prototype.slice.call(document.querySelectorAll('[data-entry-mode-option]'));
+  var submitBtn = document.getElementById('player_submit_btn');
+  var entryModeHidden = document.getElementById('entry_mode_hidden');
+  if (!entryModeHidden || modeButtons.length === 0) return;
+
+  var gameId = document.getElementById('game_id').value;
+
+  // ── Scanner ──────────────────────────────────────────────────────────────────
+  var scannerStream = null;
+  var scannerTimer = null;
+  var scannerActive = false;
+  var scannerStableCount = 0;
+  var scannerLastKey = '';
+  var scannerStableCards = [];
+  var scannerConfidence = 0;
+  var SCAN_STABLE = 3;
+  var SCAN_INTERVAL = 400;
+
+  var scannerVideo      = document.getElementById('scanner_video');
+  var scannerCapture    = document.getElementById('scanner_capture');
+  var scannerWrap       = document.getElementById('scanner_wrap');
+  var scannerStatus     = document.getElementById('scanner_status');
+  var scannerResultBox  = document.getElementById('scanner_result');
+  var scannerResultCards = document.getElementById('scanner_result_cards');
+  var scannerConfirmBtn = document.getElementById('scanner_confirm_btn');
+  var scannerRetryBtn   = document.getElementById('scanner_retry_btn');
+
+  function cardsKey(cards) { return cards.slice().sort().join(','); }
+
+  function startScanner() {
+    if (!scannerVideo || !navigator.mediaDevices) {
+      if (scannerStatus) scannerStatus.textContent = 'Cámara no disponible. Usa modo Cartas.';
+      return;
+    }
+    if (scannerStream) return;
+    if (scannerStatus) scannerStatus.textContent = 'Iniciando cámara…';
+    if (scannerResultBox) scannerResultBox.style.display = 'none';
+    navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }
+    }).then(function (stream) {
+      scannerStream = stream;
+      scannerVideo.srcObject = stream;
+      return scannerVideo.play();
+    }).then(function () {
+      scannerActive = true;
+      scannerStableCount = 0;
+      scannerLastKey = '';
+      if (scannerWrap) scannerWrap.classList.add('is-scanning');
+      if (scannerStatus) scannerStatus.textContent = 'Apuntando a las cartas…';
+      scheduleScan();
+    }).catch(function () {
+      if (scannerStatus) scannerStatus.textContent = 'No se pudo acceder a la cámara. Usa modo Cartas.';
+    });
+  }
+
+  function stopScanner() {
+    scannerActive = false;
+    clearTimeout(scannerTimer);
+    if (scannerStream) {
+      scannerStream.getTracks().forEach(function (t) { t.stop(); });
+      scannerStream = null;
+    }
+    if (scannerVideo) scannerVideo.srcObject = null;
+    if (scannerWrap) scannerWrap.classList.remove('is-scanning');
+  }
+
+  window._scannerStop = stopScanner;
+
+  function grabFrame() {
+    return new Promise(function (resolve) {
+      if (!scannerVideo || !scannerCapture) return resolve(null);
+      var vw = scannerVideo.videoWidth || 640;
+      var vh = scannerVideo.videoHeight || 480;
+      if (vw === 0 || vh === 0) return resolve(null);
+      var MAX = 640;
+      var scale = Math.min(1, MAX / Math.max(vw, vh));
+      scannerCapture.width  = Math.round(vw * scale);
+      scannerCapture.height = Math.round(vh * scale);
+      scannerCapture.getContext('2d').drawImage(scannerVideo, 0, 0, scannerCapture.width, scannerCapture.height);
+      scannerCapture.toBlob(function (blob) { resolve(blob); }, 'image/jpeg', 0.75);
+    });
+  }
+
+  function scheduleScan() {
+    if (!scannerActive) return;
+    scannerTimer = setTimeout(doScan, SCAN_INTERVAL);
+  }
+
+  function doScan() {
+    if (!scannerActive) return;
+    grabFrame().then(function (blob) {
+      if (!blob || !scannerActive) { scheduleScan(); return; }
+      var fd = new FormData();
+      fd.append('photo', blob, 'frame.jpg');
+      return fetch('/games/' + gameId + '/rounds/player/scan_frame', { method: 'POST', body: fd })
+        .then(function (res) { return res.ok ? res.json() : null; })
+        .then(function (data) { if (data) handleScanResult(data); })
+        .catch(function () {})
+        .then(function () { scheduleScan(); });
+    }).catch(function () { scheduleScan(); });
+  }
+
+  function handleScanResult(data) {
+    var cards = data.cards || [];
+    var key = cardsKey(cards);
+
+    if (cards.length === 0) {
+      scannerStableCount = 0;
+      scannerLastKey = '';
+      if (scannerStatus) scannerStatus.textContent = 'Apuntando a las cartas…';
+      return;
+    }
+
+    if (key === scannerLastKey) {
+      scannerStableCount++;
+    } else {
+      scannerLastKey = key;
+      scannerStableCount = 1;
+    }
+    scannerConfidence = data.confidence || 0;
+
+    if (scannerStableCount >= SCAN_STABLE) {
+      scannerActive = false;
+      clearTimeout(scannerTimer);
+      if (scannerWrap) scannerWrap.classList.remove('is-scanning');
+      scannerStableCards = cards;
+      showScannerResult(cards);
+    } else {
+      if (scannerStatus)
+        scannerStatus.textContent = cards.length + ' cartas (' + scannerStableCount + '/' + SCAN_STABLE + ')…';
+    }
+  }
+
+  function showScannerResult(cards) {
+    if (scannerResultCards)
+      scannerResultCards.innerHTML = cards.map(function (c) {
+        return '<span class="detected-chip">' + c + '</span>';
+      }).join('');
+    if (scannerStatus) scannerStatus.textContent = '✓ ' + cards.length + ' cartas — confirma o reintenta';
+    if (scannerResultBox) scannerResultBox.style.display = '';
+  }
+
+  if (scannerConfirmBtn) {
+    scannerConfirmBtn.addEventListener('click', function () {
+      scannerConfirmBtn.disabled = true;
+      grabFrame().then(function (blob) {
+        var fd = new FormData();
+        fd.append('entry_mode', 'scanner');
+        fd.append('cards_confirmed', scannerStableCards.join(', '));
+        fd.append('confidence', String(scannerConfidence));
+        if (blob) fd.append('photo', blob, 'scanner_snap.jpg');
+
+        var cur = document.getElementById('page-content');
+        if (cur) cur.classList.add('is-navigating');
+        stopScanner();
+        window._scannerStop = null;
+
+        return fetch(form.action, { method: 'POST', body: fd })
+          .then(function (res) {
+            return res.text().then(function (html) {
+              if (window._swapPage) {
+                window._swapPage(html, res.url);
+              } else {
+                var doc = new DOMParser().parseFromString(html, 'text/html');
+                var newMain = doc.getElementById('page-content');
+                if (newMain && cur) {
+                  cur.innerHTML = newMain.innerHTML;
+                  history.pushState(null, doc.title || '', res.url);
+                  document.title = doc.title || document.title;
+                } else {
+                  location.href = res.url;
+                }
+                if (cur) cur.classList.remove('is-navigating');
+              }
+            });
+          });
+      }).catch(function () {
+        scannerConfirmBtn.disabled = false;
+        var cur = document.getElementById('page-content');
+        if (cur) cur.classList.remove('is-navigating');
+      });
+    });
+  }
+
+  if (scannerRetryBtn) {
+    scannerRetryBtn.addEventListener('click', function () {
+      if (scannerResultBox) scannerResultBox.style.display = 'none';
+      scannerStableCount = 0;
+      scannerLastKey = '';
+      if (scannerWrap) scannerWrap.classList.add('is-scanning');
+      if (scannerStatus) scannerStatus.textContent = 'Apuntando a las cartas…';
+      scannerActive = true;
+      window._scannerStop = stopScanner;
+      scheduleScan();
+    });
+  }
+  // ── End scanner ──────────────────────────────────────────────────────────────
+
+  function setMode(mode) {
+    Object.keys(blocks).forEach(function (key) {
+      if (!blocks[key]) return;
+      blocks[key].style.display = (key === mode) ? '' : 'none';
+    });
+    modeButtons.forEach(function (button) {
+      var isActive = button.dataset.entryModeOption === mode;
+      button.classList.toggle('is-active', isActive);
+      button.setAttribute('aria-checked', isActive ? 'true' : 'false');
+    });
+    if (mode === 'scanner') {
+      if (submitBtn) submitBtn.style.display = 'none';
+      startScanner();
+    } else {
+      stopScanner();
+      if (submitBtn) submitBtn.style.display = 'inline-flex';
+    }
+    if (entryModeHidden) entryModeHidden.value = mode;
+  }
+
+  modeButtons.forEach(function (button) {
+    button.addEventListener('click', function () { setMode(button.dataset.entryModeOption); });
+  });
+
+  setMode('scanner');
+})();
+
+(function () {
+  var btn    = document.getElementById('early-finish-btn');
+  var dialog = document.getElementById('early-finish-dialog');
+  var cancel = document.getElementById('early-finish-cancel');
+  var form   = document.getElementById('early-finish-form');
+  if (!btn) return;
+
+  btn.addEventListener('click', function () {
+    if (dialog) {
+      dialog.showModal();
+    } else {
+      form.submit();
+    }
+  });
+
+  if (cancel) cancel.addEventListener('click', function () { dialog.close(); });
+})();
+</script>

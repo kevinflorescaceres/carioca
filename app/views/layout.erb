@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Carioca Score</title>
+    <link rel="stylesheet" href="/css/app.css?v=<%= File.mtime(File.join(settings.public_folder, 'css/app.css')).to_i %>" />
+    <script defer src="/js/app.js?v=<%= File.mtime(File.join(settings.public_folder, 'js/app.js')).to_i %>"></script>
+  </head>
+  <body>
+    <% current_path = request.path_info %>
+    <% nav_active = lambda { |target|
+         if target == '/'
+           current_path == '/'
+         else
+           current_path == target || current_path.start_with?("#{target}/")
+         end
+       } %>
+    <header class="app-header">
+      <div class="app-header-inner">
+        <button class="icon-btn" id="drawer_toggle" type="button" aria-label="Abrir menú" aria-controls="app_drawer" aria-expanded="false">☰</button>
+        <a href="/" class="brand" aria-label="Inicio">
+          <span class="brand-chip">♦</span>
+          <span class="brand-text">Carioca Score</span>
+        </a>
+        <a href="/games/new" class="quick-link">+ Partida</a>
+        <nav class="topnav desktop-nav" aria-label="Navegación principal">
+          <a href="/" class="<%= 'is-active' if nav_active.call('/') %>">Inicio</a>
+          <a href="/games/new" class="<%= 'is-active' if nav_active.call('/games/new') %>">Nueva partida</a>
+          <% if current_user %>
+            <a href="/dashboard" class="<%= 'is-active' if nav_active.call('/dashboard') %>">Dashboard</a>
+            <a href="/logout">Salir</a>
+          <% else %>
+            <a href="/login" class="<%= 'is-active' if nav_active.call('/login') %>">Login</a>
+            <a href="/signup" class="<%= 'is-active' if nav_active.call('/signup') %>">Registro</a>
+          <% end %>
+        </nav>
+      </div>
+    </header>
+
+    <div class="drawer-backdrop" id="drawer_backdrop" hidden></div>
+    <aside class="app-drawer" id="app_drawer" aria-hidden="true" aria-label="Menú móvil">
+      <div class="drawer-head">
+        <strong>Menú</strong>
+        <button class="icon-btn" id="drawer_close" type="button" aria-label="Cerrar menú">✕</button>
+      </div>
+      <nav class="drawer-nav">
+        <a href="/" class="<%= 'is-active' if nav_active.call('/') %>">Inicio</a>
+        <a href="/games/new" class="<%= 'is-active' if nav_active.call('/games/new') %>">Nueva partida</a>
+        <% if current_user %>
+          <a href="/dashboard" class="<%= 'is-active' if nav_active.call('/dashboard') %>">Dashboard</a>
+          <a href="/logout">Salir</a>
+        <% else %>
+          <a href="/login" class="<%= 'is-active' if nav_active.call('/login') %>">Login</a>
+          <a href="/signup" class="<%= 'is-active' if nav_active.call('/signup') %>">Registro</a>
+        <% end %>
+      </nav>
+    </aside>
+
+    <main class="container" id="page-content">
+      <%= yield %>
+    </main>
+  </body>
+</html>

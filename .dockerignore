@@ -1,0 +1,10 @@
+.env
+.venv
+db/*.sqlite3
+log/*
+app/public/uploads/*
+data/synthetic/images/*
+data/dataset/splits/*
+models/*.onnx
+tmp
+.git

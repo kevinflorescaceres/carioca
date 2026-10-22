@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "model": "models/card_rank_yolo_v5.onnx",
+  "processed": 24,
+  "comparable": 24,
+  "rank_sequence_accuracy": 0.75,
+  "corner_pair_rank_sequence_accuracy": 0.0,
+  "latency_ms_p50": 88.31,
+  "latency_ms_p95": 3140.62,
+  "out_jsonl": "data/eval/yolo_card_predictions.jsonl"
+}

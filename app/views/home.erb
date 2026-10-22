@@ -1,0 +1,22 @@
+<section class="card highlight">
+  <h1 class="hero-title">Juega Carioca con ritmo de torneo 🏆</h1>
+  <p class="hero-sub">Controla cada ronda, valida ganador por turno y acelera puntajes con análisis de cartas asistido.</p>
+  <div class="action-row">
+    <a class="btn primary" href="/games/new">Iniciar partida</a>
+    <% unless current_user %>
+    <a class="btn tertiary" href="/login">Iniciar sesión</a>
+    <a class="btn secondary" href="/signup">Crear cuenta</a>
+    <% end %>
+  </div>
+</section>
+
+<section class="grid-2">
+  <article class="card compact">
+    <h3>⚡ Flujo rápido por jugador</h3>
+    <p class="small">Una ronda activa, un jugador a la vez, sin pérdida de estado.</p>
+  </article>
+  <article class="card compact">
+    <h3>🎯 OCR con confirmación</h3>
+    <p class="small">Analiza foto, corrige si hace falta y confirma con confianza.</p>
+  </article>
+</section>

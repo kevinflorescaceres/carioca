@@ -1,0 +1,20 @@
+# Vision/OCR dependencies used by the current card-recognition pipeline.
+# Install with:
+#   .venv/bin/python -m pip install -r requirements-vision.txt
+
+numpy==2.4.6
+opencv-python==4.13.0.92
+pillow==12.2.0
+onnxruntime==1.26.0
+onnx==1.21.0
+onnxscript==0.7.0
+torch==2.12.0
+
+# FastAPI vision sidecar (lib/card_vision_server.py)
+fastapi==0.115.12
+uvicorn[standard]==0.34.3
+python-multipart==0.0.20
+
+# Optional for a later YOLO/Roboflow phase. Keep commented until that step starts.
+# ultralytics
+# roboflow

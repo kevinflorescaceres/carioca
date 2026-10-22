@@ -1,0 +1,75 @@
+<section class="card highlight">
+  <div class="card-header">
+    <h2>Hola, <%= current_user.name %> 👋</h2>
+    <a class="btn primary" href="/games/new">Nueva partida</a>
+  </div>
+  <div class="kpis">
+    <div class="kpi"><span class="small">Partidas</span><strong><%= @stats[:total] %></strong></div>
+    <div class="kpi"><span class="small">Finalizadas</span><strong><%= @stats[:finished] %></strong></div>
+    <div class="kpi"><span class="small">En curso</span><strong><%= @stats[:in_progress] %></strong></div>
+    <div class="kpi"><span class="small">Rondas jugadas</span><strong><%= @stats[:total_rounds] %></strong></div>
+  </div>
+</section>
+
+<% if @presets.any? %>
+<section class="card">
+  <div class="card-header">
+    <h3>Grupos guardados</h3>
+  </div>
+  <ul class="list-clean preset-list">
+    <% @presets.each do |preset| %>
+      <% players = JSON.parse(preset.players_json) %>
+      <li class="preset-item">
+        <div class="preset-info">
+          <strong><%= preset.name %></strong>
+          <span class="small muted"><%= players.join(', ') %></span>
+        </div>
+        <div class="preset-actions">
+          <a class="btn ghost btn-sm" href="/games/new?preset=<%= preset.id %>">Usar</a>
+          <button class="btn ghost btn-sm" type="button"
+                  data-delete-preset="<%= preset.id %>"
+                  data-preset-name="<%= preset.name %>">✕</button>
+        </div>
+      </li>
+    <% end %>
+  </ul>
+</section>
+<% end %>
+
+<section class="card">
+  <h3><%= @games.empty? ? 'Historial' : "Historial · #{@stats[:total]} partidas" %></h3>
+  <% if @games.empty? %>
+    <p class="small">Aún no tienes partidas registradas. <a href="/games/new">Crea la primera</a>.</p>
+  <% else %>
+    <div class="game-history-list">
+      <% @game_details.each do |detail| %>
+        <% game = detail[:game] %>
+        <article class="game-history-item">
+          <div class="game-history-main">
+            <a href="<%= game_path(game) %>"><strong><%= game.title %></strong></a>
+            <span class="small muted"><%= game.played_at.strftime('%d/%m/%Y') %></span>
+          </div>
+          <div class="game-history-meta">
+            <% if game.status == 'finished' %>
+              <span class="pill status-finished">finalizada</span>
+            <% else %>
+              <span class="pill status-progress">en curso</span>
+            <% end %>
+            <span class="small"><%= detail[:rounds].size %> rondas</span>
+            <% if detail[:winner] %>
+              <span class="small">🏆 <%= detail[:winner] %></span>
+            <% end %>
+          </div>
+          <div class="game-history-players small muted">
+            <%= detail[:players].map(&:name).join(', ') %>
+          </div>
+          <% if game.status == 'finished' %>
+            <form method="post" action="<%= game_path(game) %>/rematch" class="inline-form">
+              <button class="btn ghost btn-sm" type="submit">Revancha</button>
+            </form>
+          <% end %>
+        </article>
+      <% end %>
+    </div>
+  <% end %>
+</section>

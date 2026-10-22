@@ -1,0 +1,31 @@
+# Secrets / local env
+.env
+
+# Python virtualenv
+.venv/
+__pycache__/
+*.pyc
+
+# Local DB, logs, uploads
+db/*.sqlite3
+log/*
+app/public/uploads/*
+tmp/
+
+# Windows download metadata
+*:Zone.Identifier
+
+# ML weights and exports
+*.pt
+*.onnx
+models/*
+runs/
+
+# Datasets (keep small eval set, exported dataset manifests, raw samples)
+data/*
+!data/eval/
+!data/dataset/
+!data/raw/
+data/dataset/splits/
+*.zip
+*.cache

@@ -1,0 +1,84 @@
+<div class="labels-page">
+  <div class="labels-header">
+    <h1 class="labels-title">Revisión de etiquetas</h1>
+    <div class="labels-summary">
+      <span class="pill status-finished"><%= @samples.size %> muestras</span>
+      <% mismatches = @samples.count { |s|
+           c = (JSON.parse(s.confirmed_cards_json) rescue [])
+           p = (JSON.parse(s.predicted_cards_json || '[]') rescue [])
+           c.sort != p.sort
+         } %>
+      <span class="pill status-progress"><%= mismatches %> con diferencias</span>
+    </div>
+    <label class="labels-filter-toggle">
+      <input type="checkbox" id="show_mismatches_only"> Solo diferencias
+    </label>
+  </div>
+
+  <div class="labels-list" id="labels_list">
+    <% @samples.each do |s| %>
+      <%
+        confirmed = (JSON.parse(s.confirmed_cards_json) rescue [])
+        predicted = (JSON.parse(s.predicted_cards_json || '[]') rescue [])
+        is_mismatch = confirmed.sort != predicted.sort
+      %>
+      <div class="label-row<%= ' is-mismatch' if is_mismatch %>">
+        <a class="label-photo" href="<%= s.image_path %>" target="_blank" rel="noopener">
+          <img src="<%= s.image_path %>" alt="Muestra #<%= s.id %>" loading="lazy">
+        </a>
+        <div class="label-info">
+          <div class="label-meta-row">
+            <span class="label-id">#<%= s.id %></span>
+            <span class="pill status-progress">R<%= s.round_number %> · <%= s.round_type %> · P<%= s.player_position %></span>
+            <span class="label-conf-badge"><%= "%.0f%%" % ((s.overall_confidence || 0) * 100) %> · <%= s.recognition_stage %></span>
+          </div>
+
+          <div class="label-cards-section">
+            <div class="label-cards-row">
+              <span class="label-cards-label confirmed-label">✓ Confirmado</span>
+              <div class="label-chips">
+                <% if confirmed.empty? %>
+                  <span class="label-empty">vacío</span>
+                <% else %>
+                  <% confirmed.each do |c| %><span class="card-chip chip-confirmed"><%= c %></span><% end %>
+                <% end %>
+              </div>
+            </div>
+            <div class="label-cards-row">
+              <span class="label-cards-label ocr-label">◎ OCR</span>
+              <div class="label-chips">
+                <% if predicted.empty? %>
+                  <span class="label-empty">—</span>
+                <% else %>
+                  <% predicted.each do |c| %>
+                    <span class="card-chip <%= confirmed.include?(c) ? 'chip-ok' : 'chip-wrong' %>"><%= c %></span>
+                  <% end %>
+                <% end %>
+              </div>
+            </div>
+          </div>
+
+          <form class="label-edit-form" method="post" action="/admin/labels/<%= s.id %>">
+            <input type="text" name="cards" value="<%= confirmed.join(',') %>"
+                   placeholder="ej: A,K,Q,10"
+                   class="label-edit-input"
+                   aria-label="Cartas confirmadas">
+            <button class="btn primary label-save-btn" type="submit">Guardar</button>
+          </form>
+        </div>
+      </div>
+    <% end %>
+  </div>
+</div>
+
+<script>
+  document.getElementById('show_mismatches_only').addEventListener('change', function() {
+    document.querySelectorAll('.label-row').forEach(function(row) {
+      if (this.checked) {
+        row.style.display = row.classList.contains('is-mismatch') ? '' : 'none';
+      } else {
+        row.style.display = '';
+      }
+    }, this);
+  });
+</script>

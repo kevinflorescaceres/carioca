@@ -1,0 +1,21 @@
+{
+  "settings_version": "0.0.6",
+  "datasets_dir": "/home/lenovoloq0/code/carioca/datasets",
+  "weights_dir": "/home/lenovoloq0/code/carioca/weights",
+  "runs_dir": "/home/lenovoloq0/code/carioca/runs",
+  "uuid": "28c17a7e54db5cc7a7f28a1345ce89f0a5a79a93cdc21b4233499b60182144aa",
+  "sync": true,
+  "api_key": "",
+  "openai_api_key": "",
+  "clearml": true,
+  "comet": true,
+  "dvc": true,
+  "hub": true,
+  "mlflow": true,
+  "neptune": true,
+  "raytune": true,
+  "tensorboard": false,
+  "wandb": false,
+  "vscode_msg": true,
+  "openvino_msg": true
+}

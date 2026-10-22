@@ -1,0 +1,101 @@
+<section class="card highlight">
+  <h2>Nueva partida 🎮</h2>
+  <p class="small">Configura jugadores, reglas y secuencia de rondas para empezar rápido.</p>
+
+  <form method="post" action="/games" class="form" id="new_game_form">
+    <div class="field-label title-field">
+      <label for="game_title">Título de la partida</label>
+      <div class="title-row">
+        <input type="text" id="game_title" name="title" placeholder="Noche de Carioca" />
+        <button type="button" class="btn tertiary title-random-btn" id="random_title_btn" aria-label="Generar nombre al azar">Al azar</button>
+      </div>
+    </div>
+
+    <fieldset>
+      <legend>Participantes</legend>
+      <% if current_user %>
+      <div id="preset_loader" class="preset-loader" style="display:none;">
+        <label class="field-label">Cargar grupo guardado
+          <div class="preset-loader-row">
+            <select id="preset_select"><option value="">— selecciona —</option></select>
+            <button type="button" class="btn tertiary btn-sm" id="preset_load_btn">Cargar</button>
+          </div>
+        </label>
+      </div>
+      <% end %>
+      <p class="small">Agrega entre 2 y 10 jugadores.</p>
+      <div id="participants_list" class="participants-list"></div>
+      <div class="action-row">
+        <button type="button" class="btn tertiary" id="add_participant_btn">Añadir participante</button>
+      </div>
+      <p class="small" id="participants_counter">2/10 participantes</p>
+      <p class="warn" id="participants_error" aria-live="polite" style="display:none;"></p>
+      <input type="hidden" name="players" id="players_hidden" required />
+      <% if current_user %>
+      <details class="save-preset-details" id="save_preset_details">
+        <summary class="small">Guardar este grupo</summary>
+        <div class="save-preset-row">
+          <input type="text" id="preset_name_input" placeholder="Nombre del grupo (ej: Familia)" maxlength="40" />
+          <button type="button" class="btn tertiary btn-sm" id="preset_save_btn">Guardar</button>
+        </div>
+        <p class="small" id="preset_save_status" style="display:none;"></p>
+      </details>
+      <% end %>
+    </fieldset>
+
+    <% if current_user %>
+      <input type="hidden" name="mode" value="registered" />
+    <% else %>
+    <fieldset>
+      <legend>Modo de partida</legend>
+      <div class="choice-list">
+        <label class="choice-item"><input type="radio" name="mode" value="guest" checked /> <span>Invitado (expira en 30 días)</span></label>
+        <label class="choice-item"><input type="radio" name="mode" value="registered" /> <span>Usuario registrado</span></label>
+      </div>
+    </fieldset>
+    <% end %>
+
+    <fieldset>
+      <legend>Reglas de puntaje</legend>
+      <label class="field-label">Monos
+        <select name="monkey_mode">
+          <option value="10">Valen 10</option>
+          <option value="value" selected>Valen su valor</option>
+        </select>
+      </label>
+      <label class="field-label">As vale
+        <input type="number" name="ace_points" value="20" min="0" required />
+      </label>
+      <label class="field-label">Joker vale
+        <input type="number" name="joker_points" value="50" min="0" required />
+      </label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Rondas activas</legend>
+      <p class="small" id="rounds_counter"></p>
+      <div class="choice-list">
+        <% @default_rounds.each do |r| %>
+          <label class="choice-item"><input type="checkbox" name="rounds[]" value="<%= r %>" checked /> <span><%= r %></span></label>
+        <% end %>
+        <% @optional_rounds.each do |r| %>
+          <label class="choice-item"><input type="checkbox" name="rounds[]" value="<%= r %>" /> <span><%= r %> (opcional)</span></label>
+        <% end %>
+      </div>
+    </fieldset>
+
+    <button class="btn primary" type="submit">Crear partida</button>
+  </form>
+</section>
+
+<dialog class="confirm-dialog" id="new_game_confirm_dialog" aria-labelledby="new_game_confirm_title">
+  <div class="confirm-dialog-body">
+    <h3 id="new_game_confirm_title">Confirmar partida</h3>
+    <div class="summary-list" id="new_game_confirm_summary"></div>
+    <p class="small">Al confirmar, la primera ronda comienza de inmediato.</p>
+    <div class="action-row confirm-actions">
+      <button type="button" class="btn tertiary" id="new_game_cancel_btn">Volver a editar</button>
+      <button type="button" class="btn primary" id="new_game_confirm_btn">Confirmar y empezar</button>
+    </div>
+  </div>
+</dialog>

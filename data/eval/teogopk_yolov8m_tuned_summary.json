@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "model": "models/teogopk_yolov8m_tuned.pt",
+  "processed": 24,
+  "comparable": 24,
+  "rank_sequence_accuracy": 0.0,
+  "corner_pair_rank_sequence_accuracy": 0.0,
+  "latency_ms_p50": 244.53,
+  "latency_ms_p95": 348.03,
+  "out_jsonl": "data/eval/teogopk_yolov8m_tuned_predictions.jsonl"
+}
