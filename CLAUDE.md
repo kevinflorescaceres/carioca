@@ -1,149 +1,72 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Carioca Score is a mobile-first web app for scoring the card game Carioca (Contract Rummy). Guest mode (30-day
+expiry) and registered users (email/password or Google OAuth). The signature feature is recognizing cards from
+photos of a player's hand, backed by an ML pipeline (details in `.claude/rules/ml-pipeline.md`).
 
-## Project Overview
-
-Carioca Score is a mobile-first web app for scoring the card game Carioca (Contract Rummy). It supports guest mode (30-day expiry) and registered users with email/password or Google OAuth. The signature feature is OpenCV + Tesseract OCR card recognition from photos of player hands, with an active ML pipeline for improving accuracy.
-
-## Common Commands
-
-### Development
+## Commands
 
 ```bash
-# Install Ruby dependencies
 bundle install
+cp .env.example .env && ruby db/migrate.rb      # setup; migrations are Sequel DSL in db/migrations/ (001–008)
+bundle exec rackup -p 4567                      # web only, hybrid OCR strategy
 
-# Setup database
-cp .env.example .env
-ruby db/migrate.rb
-
-# Start the server (port 4567)
-bundle exec rackup -p 4567
-
-# With Python vision support
-PYTHON_BIN=.venv/bin/python bundle exec rackup -p 4567
-
-# With ML model inference strategy
-CARD_RECOG_STRATEGY=model CARD_MODEL_PATH=models/rank_classifier_v1.onnx PYTHON_BIN=.venv/bin/python bundle exec rackup -p 4567
+# YOLO strategy with the vision sidecar, as in production (Procfile has both processes)
+CARD_MODEL_PATH=models/card_rank_yolo_v5.onnx .venv/bin/python -m uvicorn lib.card_vision_server:app --host 127.0.0.1 --port 5001
+CARD_RECOG_STRATEGY=yolo VISION_SERVER_URL=http://127.0.0.1:5001 PYTHON_BIN=.venv/bin/python bundle exec rackup -p 4567
 ```
 
-### ML Pipeline
-
-```bash
-# ── Stage 2: YOLOv8 detection (current approach) ──────────────────────────
-
-# 1. Generate synthetic training images (5000 recommended)
-.venv/bin/python tools/generate_synthetic_cards.py \
-  --samples 5000 --out-dir data/yolo/synthetic/images \
-  --manifest data/yolo/manifest.all.jsonl
-
-# 2. Convert manifest to YOLO directory format (images/train, labels/train, data.yaml)
-.venv/bin/python tools/convert_manifest_to_yolo.py \
-  --manifest data/yolo/manifest.all.jsonl --out-dir data/yolo
-
-# 3. Train YOLOv8n with real+synthetic and export ONNX
-.venv/bin/python tools/retrain_with_real.py \
-  --real-dir data/roboflow_corrected \
-  --synth-dir data/yolo \
-  --out-dir data/yolo_v3 \
-  --epochs 120
-
-# 4. Run the app with the YOLO model
-CARD_RECOG_STRATEGY=yolo CARD_MODEL_PATH=models/card_rank_yolo_v3.onnx \
-  PYTHON_BIN=.venv/bin/python bundle exec rackup -p 4567
-
-# ── Legacy / diagnostic ────────────────────────────────────────────────────
-
-# Export confirmed samples from DB to JSONL
-python3 tools/export_labeled_samples.py --db db/development.sqlite3 --out data/dataset/manifest.from_db.jsonl
-
-# Evaluate OCR baseline accuracy/latency
-python3 tools/eval_ocr_baseline.py --manifest data/dataset/manifest.from_db.jsonl
-
-# Train old CNN rank classifier and export ONNX
-python3 tools/train_rank_classifier.py \
-  --train-manifest data/dataset/splits/train.jsonl \
-  --val-manifest data/dataset/splits/val.jsonl \
-  --out-onnx models/rank_classifier_v1.onnx
-
-# Evaluate a YOLO detector against the 24-image real test set
-.venv/bin/python tools/eval_yolo_card_detector.py \
-  --model models/card_rank_yolo_v3.onnx \
-  --manifest data/eval/real_cards/manifest.jsonl
-```
-
-### Docker
-
-```bash
-docker build -t carioca .
-docker run -e RACK_ENV=production -e DATABASE_URL=postgres://... -p 4567:4567 carioca
-```
+There are no tests and no linter config.
 
 ## Architecture
 
-### Stack
+- **Backend**: Ruby 3.3, Sinatra 4.2, Sequel, Puma 6.6. SQLite in dev, PostgreSQL via `DATABASE_URL` in prod.
+- **Frontend**: ERB templates, a single `app.css` + `app.js`, mobile-first.
+- **Vision**: Python (OpenCV, Tesseract, ONNX Runtime) in `lib/*.py`; FastAPI sidecar `lib/card_vision_server.py`.
 
-- **Backend**: Ruby + Sinatra 4.0, Sequel ORM, Puma 6.4
-- **Database**: SQLite (dev) / PostgreSQL via Supabase (prod)
-- **Auth**: bcrypt + OmniAuth Google OAuth2
-- **Frontend**: ERB templates, single `app.css` + `app.js`, mobile-first
-- **Vision**: Python + OpenCV 4.13 + Tesseract OCR + ONNX Runtime
-- **ML Training**: PyTorch (train) → ONNX (inference)
+Key files:
 
-### Key Files
+- `app.rb`: every route, including the `/admin/labels` label-review page.
+- `app/models.rb`: Sequel models (`User`, `Game`, `GamePlayer`, `Round`, `RoundScore`, `RoundWizardState`,
+  `CardTrainingSample`).
+- `lib/card_scoring.rb`: scoring per round type.
+- `lib/card_recognizer.rb`: picks the recognition strategy (below) and talks to Python.
 
-- `app.rb` — main Sinatra application, all routes (includes `/admin/labels` label-review page)
-- `app/models.rb` — Sequel models: `User`, `Game`, `GamePlayer`, `Round`, `RoundScore`, `RoundWizardState`, `CardTrainingSample`
-- `config/database.rb` — DB connection (reads `DATABASE_URL` or defaults to SQLite)
-- `lib/card_recognizer.rb` — Ruby wrapper that shells out to Python; dispatches to hybrid/model/yolo strategy
-- `lib/card_recognizer_opencv.py` — OpenCV contour detection + Tesseract OCR (v3: deskew, PSM 8, region-proposal fallback)
-- `lib/card_model_infer.py` — ONNX rank classifier inference (two-stage: OpenCV finds cards, ONNX classifies)
-- `lib/card_recognizer_yolo.py` — YOLOv8n ONNX end-to-end detection (finds AND classifies card indices)
-- `lib/card_scoring.rb` — game scoring logic per round type
+Game flow: create game (players, Ace/Joker points, Monkey mode, rounds) → per-round wizard where each player
+submits a photo, manual ranks or direct points → photo results under the confidence threshold go to manual
+confirmation → round finalization → leaderboard.
 
-### Game Flow
+### Card recognition strategies (`CARD_RECOG_STRATEGY`)
 
-1. **Create game**: players, rules (Ace/Joker points, Monkey mode), round selection
-2. **Per-round wizard**: each player submits cards via photo, manual rank input, or direct point entry
-3. **Photo path**: OpenCV detects card contours → Tesseract extracts rank → confidence-gated manual confirmation
-4. **Round finalization**: points calculated, cumulative scores updated
-5. **Game end**: leaderboard with all rounds
+- `hybrid` (default): OpenCV contours + Tesseract, as a Python subprocess per request. Logs to `log/ocr_analysis.log`.
+- `model`: OpenCV contours + ONNX rank classifier; falls back to `hybrid` below 0.72 confidence.
+- `yolo` (current approach): a YOLOv8 ONNX model detects and classifies card corners (14 classes, A–K + JOKER). With
+  `VISION_SERVER_URL` set it calls the sidecar over HTTP (model loaded once); without it, it spawns Python per
+  request (~200 ms more).
 
-### Card Recognition Pipeline
+Confirmed player input is stored in `card_training_samples` and feeds the training loop.
 
-Three strategies, selected via `CARD_RECOG_STRATEGY` env var:
+## Gotchas
 
-**`hybrid` (default)**: OpenCV contour detection → Tesseract OCR (PSM 8+10, deskew, region-proposal fallback). Logs to `log/ocr_analysis.log`. Model version: `opencv+tesseract-v3`.
+- `models/` and most of `data/` are gitignored: the ONNX models exist only on this machine. `.dockerignore`
+  also excludes `models/*.onnx`, so a Docker image has no model and `model`/`yolo` can't work in it yet.
+- The Docker image runs `bin/start.sh`: sidecar in the background (127.0.0.1:5001), Puma in the foreground on
+  `${PORT:-4567}`. It does not run migrations.
+- Without `SESSION_SECRET` the app uses a fixed development seed.
+- Uploaded photos are saved to local disk and are lost when the container is recreated.
 
-**`model`**: OpenCV contour detection → ONNX rank classifier (`CARD_MODEL_PATH`). Falls back to hybrid if confidence < 0.72.
-
-**`yolo`** (Stage 2 current): End-to-end YOLOv8n ONNX detection — no OpenCV contours needed. Single model finds AND classifies card index corners. 14 classes (A–K + JOKER), conf threshold 0.50. Achieves 62.5% exact match on 24-image real test set. Enable with `CARD_RECOG_STRATEGY=yolo CARD_MODEL_PATH=models/card_rank_yolo_v3.onnx`.
-
-**Training loop**: confirmed player inputs → `card_training_samples` table → export JSONL → synthetic augmentation → PyTorch train → ONNX export → incremental retraining.
-
-### Database Migrations
-
-Migrations live in `db/migrations/` (numbered `001_` through `007_`). Run `ruby db/migrate.rb` to apply all pending migrations. Migration files use Sequel's migration DSL.
-
-### Environment Variables
+## Environment variables
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `DATABASE_URL` | DB connection string | `sqlite://db/development.sqlite3` |
-| `SESSION_SECRET` | Session encryption | Auto-generated (warn if < 64 bytes) |
-| `RACK_ENV` | Environment | `development` |
-| `PYTHON_BIN` | Python interpreter path | `python3` |
-| `CARD_RECOG_STRATEGY` | `hybrid` or `model` | `hybrid` |
-| `CARD_MODEL_PATH` | Path to ONNX model | none |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | OAuth (optional) | disabled if absent |
-
-### ML Roadmap Status
-
-Tracked in `docs/card-recognition-roadmap.md`:
-- Phases 1–2: Complete (OCR baseline, dataset export, training samples table)
-- Phase 6B: In progress (evaluating external 52-class YOLO card detector)
-- Phases 3–5, 7–8: Planned (video extraction, suit recognition, production deployment)
+| `DATABASE_URL` | DB connection | `sqlite://db/development.sqlite3` |
+| `SESSION_SECRET` | Session encryption | fixed dev seed (warns if < 64 bytes) |
+| `RACK_ENV` / `PORT` | Environment / web port | `development` / `4567` |
+| `PYTHON_BIN` | Python interpreter | `python3` |
+| `CARD_RECOG_STRATEGY` | `hybrid`, `model` or `yolo` | `hybrid` |
+| `CARD_MODEL_PATH` | ONNX model path (web and sidecar) | none |
+| `VISION_SERVER_URL` | Sidecar URL for `yolo` | unset (subprocess) |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google OAuth | disabled if absent |
 
 <!-- PANTHEON:INICIO -->
 ## Ficha de despliegue (Pantheon)
