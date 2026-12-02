@@ -87,7 +87,7 @@ TITLE_API_PATTERNS = [
 ].freeze
 
 before do
-  pass if request.path_info.start_with?('/uploads/')
+  pass if request.path_info.start_with?('/uploads/') || request.path_info == '/up'
 
   Game.where(user_id: nil).where { guest_expires_at <= Time.now }.delete
   session.delete('round_wizards')
@@ -513,6 +513,11 @@ helpers do
       updated_at: now
     )
   end
+end
+
+# Health check for kamal-proxy: no database, no session work
+get '/up' do
+  'ok'
 end
 
 get '/' do
