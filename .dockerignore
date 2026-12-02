@@ -12,3 +12,4 @@ models/*
 !models/card_rank_yolo_v5.onnx
 tmp
 .git
+**/__pycache__
