@@ -1359,3 +1359,20 @@ a {
 .scanner-result {
   margin-top: 0.5rem;
 }
+
+/* Photo consent and privacy */
+.consent-choice { align-items: flex-start; }
+.photo-consent-note { margin-top: 0.25rem; }
+.photo-consent-card form { gap: 0.5rem; }
+.label-photo-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0.5rem;
+  background: var(--surface-soft);
+  border: 1px dashed var(--line);
+}
+.site-footer { padding-top: 0; padding-bottom: 1.5rem; text-align: center; }
+.privacy-page ul { padding-left: 1.2rem; }
+.privacy-page li { margin-bottom: 0.4rem; }

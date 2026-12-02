@@ -49,7 +49,9 @@ def main():
              cts.overall_confidence,
              g.public_slug
       FROM card_training_samples cts
-      JOIN games g ON g.id = cts.game_id
+      -- LEFT JOIN: samples outlive deleted guest games; samples without a photo have nothing to export
+      LEFT JOIN games g ON g.id = cts.game_id
+      WHERE cts.image_path IS NOT NULL
       ORDER BY cts.id ASC
     """
 
