@@ -48,10 +48,16 @@ Confirmed player input is stored in `card_training_samples` and feeds the traini
 
 ## Gotchas
 
-- `models/` and most of `data/` are gitignored: the ONNX models exist only on this machine. `.dockerignore`
-  also excludes `models/*.onnx`, so a Docker image has no model and `model`/`yolo` can't work in it yet.
-- The Docker image runs `bin/start.sh`: sidecar in the background (127.0.0.1:5001), Puma in the foreground on
-  `${PORT:-4567}`. It does not run migrations.
+- `models/` and most of `data/` are gitignored: they exist only on this machine, backed up to R2 with
+  `tools/backup_to_r2.sh`. The image bundles only `models/card_rank_yolo_v5.onnx`, in its own layer, so it has to
+  be built from this working tree, not from a git clone. Switching models means changing the filename in three
+  places: `CARD_MODEL_PATH` and the `COPY models/...` line in the `Dockerfile`, and the `!models/...` line in
+  `.dockerignore`.
+- The image installs `requirements-runtime.txt` (no torch); `requirements-vision.txt` is for local training.
+  `CARD_ONNX_THREADS` (4 in the `Dockerfile`) matters: without it ONNX Runtime sizes its pool from the host's
+  cores and a detection under a CPU limit went from ~115 ms to ~500 ms.
+- The Docker image runs `bin/start.sh`: pending migrations, then the sidecar in the background (127.0.0.1:5001)
+  and Puma in the foreground on `${PORT:-4567}`.
 - Without `SESSION_SECRET` the app uses a fixed development seed.
 - Uploaded photos are saved to local disk and are lost when the container is recreated.
 
