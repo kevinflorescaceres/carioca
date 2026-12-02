@@ -13,3 +13,5 @@ models/*
 tmp
 .git
 **/__pycache__
+.kamal
+config/deploy.yml
