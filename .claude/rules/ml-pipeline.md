@@ -8,10 +8,13 @@ paths:
 
 ## ML pipeline
 
-Roadmap, phase status and log: `docs/card-recognition-roadmap.md` (keep its log table up to date when a model or
-evaluation changes). Models are versioned by filename in `models/` (gitignored, local only); the latest YOLO is
-`card_rank_yolo_v5.onnx`, produced by `tools/retrain_with_real.py`. v3 scored 62.5% exact match on the 24-image
-real test set; measure any new model against that same set before switching.
+Roadmap, phase status and log: `docs/card-recognition-roadmap.md`. Model registry and how to measure: `docs/models.md`
+(add a row per new model). Models are versioned by filename in `models/` (gitignored; back up `data/` and `models/`
+with `tools/backup_to_r2.sh`). Production uses `card_rank_yolo_v5.onnx`.
+
+**Measure only on the held-out set** (`tools/build_holdout_set.py`, then `tools/eval_holdout.py`). The old
+`data/eval/real_cards` set is inside every training set from v3 on, so it measures memory. Never train on
+`data/eval/holdout/`; rebuild it after each training round.
 
 ### YOLO (current approach)
 
@@ -24,9 +27,10 @@ real test set; measure any new model against that same set before switching.
 # 3. Train YOLOv8s with real (Roboflow-corrected) + synthetic and export ONNX; these args produced v5
 .venv/bin/python tools/retrain_with_real.py --real-dir data/roboflow_corrected_v5 --synth-dir data/yolo \
   --out-dir data/yolo_v5 --epochs 300
-# 4. Evaluate against the real test set
-.venv/bin/python tools/eval_yolo_card_detector.py --model models/card_rank_yolo_v5.onnx \
-  --manifest data/eval/real_cards/manifest.jsonl
+# 4. Rebuild the held-out set and evaluate through the production code path
+.venv/bin/python tools/build_holdout_set.py --train-dir data/roboflow_corrected --train-dir data/roboflow_corrected_v4 \
+  --train-dir data/roboflow_corrected_v5
+.venv/bin/python tools/eval_holdout.py --model models/card_rank_yolo_v6.onnx
 ```
 
 `tools/upload_to_roboflow.py` reads `ROBOFLOW_API_KEY`.
