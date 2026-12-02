@@ -2,7 +2,7 @@
 """
 YOLOv8 end-to-end card rank detection.
 Replaces the OpenCV contour + Tesseract OCR pipeline entirely.
-Activated via CARD_RECOG_STRATEGY=yolo CARD_MODEL_PATH=models/card_rank_yolo_v1.onnx
+Activated via CARD_RECOG_STRATEGY=yolo CARD_MODEL_PATH=models/card_rank_yolo_v5.onnx
 """
 import json
 import os
@@ -13,7 +13,14 @@ RANKS = ["10", "2", "3", "4", "5", "6", "7", "8", "9", "A", "J", "JOKER", "K", "
 
 CONF_THRESHOLD = 0.50   # minimum detection confidence to keep a box
 IOU_THRESHOLD  = 0.45   # NMS IOU threshold
-MIN_DX         = 0.05   # minimum x-separation (as fraction of image width) to keep two detections
+# There used to be a MIN_DX filter that dropped detections closer than 5% of the image width.
+# It removed real cards in fanned hands: on the held-out set (tools/eval_holdout.py) dropping it
+# took v5 from 2/10 to 6/10 exact hands with the same precision. NMS already merges duplicates.
+
+
+def model_version(model_path):
+    """Version reported to the app and stored with each training sample, e.g. card_rank_yolo_v5."""
+    return os.path.splitext(os.path.basename(model_path or ""))[0] or "yolo-unknown"
 
 
 def fail(msg, start=None):
@@ -21,7 +28,7 @@ def fail(msg, start=None):
         "error": msg, "cards": [], "cards_detected": [],
         "overall_confidence": 0.0, "frame_confidence": 0.0,
         "card_confidences": [], "per_card_conf": [],
-        "stage_used": "yolo", "model_version": "yolo-v1",
+        "stage_used": "yolo", "model_version": model_version(os.environ.get("CARD_MODEL_PATH", "")),
         "stable_frames": 1,
         "latency_ms": int((time.perf_counter() - start) * 1000) if start else 0,
         "n_cards_expected": None, "n_cards_pred": 0,
@@ -76,20 +83,43 @@ def _iou(a, b):
 
 
 def load_model(model_path):
-    """Load and return an ONNX InferenceSession. Call once; pass the session to detect_with_session."""
+    """Load and return an ONNX InferenceSession. Call once; pass the session to detect_with_session.
+
+    CARD_ONNX_THREADS caps the threads of each session. Each sidecar worker holds its own session,
+    and by default ONNX Runtime takes every core, so two workers would fight over the CPU.
+    """
     import onnxruntime as ort
-    providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
-    return ort.InferenceSession(model_path, providers=providers)
+    opts = ort.SessionOptions()
+    threads = int(os.environ.get("CARD_ONNX_THREADS", "0") or 0)
+    if threads > 0:
+        opts.intra_op_num_threads = threads
+    available = ort.get_available_providers()
+    providers = [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in available]
+    return ort.InferenceSession(model_path, sess_options=opts, providers=providers)
 
 
 def detect_with_session(image_path, sess, imgsz=640):
-    """Run YOLO inference with a pre-loaded ONNX session."""
+    """Run YOLO inference on an image file with a pre-loaded ONNX session."""
     import cv2
-    import numpy as np
-
     img = cv2.imread(image_path)
     if img is None:
         return None, "image_read_error"
+    return detect_image(img, sess, imgsz)
+
+
+def detect_bytes(data, sess, imgsz=640):
+    """Same as detect_with_session, for an encoded image already in memory (the sidecar's upload)."""
+    import cv2
+    import numpy as np
+    img = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        return None, "image_read_error"
+    return detect_image(img, sess, imgsz)
+
+
+def detect_image(img, sess, imgsz=640):
+    """Run YOLO inference on a BGR image (numpy array)."""
+    import numpy as np
 
     img_h, img_w = img.shape[:2]
     canvas, scale, pad_left, pad_top = letterbox(img, imgsz)
@@ -100,60 +130,38 @@ def detect_with_session(image_path, sess, imgsz=640):
     in_name = sess.get_inputs()[0].name
     raw = sess.run(None, {in_name: inp})[0]
 
-    # YOLOv8 output: (batch, 4+nc, anchors) — transpose to (anchors, 4+nc)
-    pred = raw[0].T  # (8400, 17)
-
-    boxes_img, scores_all, class_ids = [], [], []
+    # YOLOv8 output: (batch, 4+nc, anchors) -> (anchors, 4+nc). Vectorized: a Python loop over
+    # the 8400 anchors cost about as much as the rest of the post-processing.
+    pred = raw[0].T
     nc = len(RANKS)
-
-    for row in pred:
-        cx, cy, w, h = row[:4]
-        class_scores = row[4:4 + nc]
-        best_cls = int(class_scores.argmax())
-        best_conf = float(class_scores[best_cls])
-        if best_conf < CONF_THRESHOLD:
-            continue
-
-        # Convert from letterboxed coords back to original image coords
-        x1_lb = (cx - w / 2)
-        y1_lb = (cy - h / 2)
-        x2_lb = (cx + w / 2)
-        y2_lb = (cy + h / 2)
-
-        x1 = (x1_lb - pad_left) / scale
-        y1 = (y1_lb - pad_top)  / scale
-        x2 = (x2_lb - pad_left) / scale
-        y2 = (y2_lb - pad_top)  / scale
-
-        # Clamp to image bounds
-        x1 = max(0, min(x1, img_w)); x2 = max(0, min(x2, img_w))
-        y1 = max(0, min(y1, img_h)); y2 = max(0, min(y2, img_h))
-        if x2 <= x1 or y2 <= y1:
-            continue
-
-        boxes_img.append([x1, y1, x2, y2])
-        scores_all.append(best_conf)
-        class_ids.append(best_cls)
-
-    if not boxes_img:
+    class_scores = pred[:, 4:4 + nc]
+    class_ids = class_scores.argmax(axis=1)
+    confs = class_scores[np.arange(len(pred)), class_ids]
+    keep = confs >= CONF_THRESHOLD
+    if not keep.any():
         return None, "no_detections"
+
+    cx, cy, w, h = (pred[keep, k] for k in range(4))
+    # From letterboxed coords back to original image coords, clamped to the image
+    x1 = np.clip((cx - w / 2 - pad_left) / scale, 0, img_w)
+    y1 = np.clip((cy - h / 2 - pad_top) / scale, 0, img_h)
+    x2 = np.clip((cx + w / 2 - pad_left) / scale, 0, img_w)
+    y2 = np.clip((cy + h / 2 - pad_top) / scale, 0, img_h)
+    valid = (x2 > x1) & (y2 > y1)
+    if not valid.any():
+        return None, "no_detections"
+
+    boxes_img = np.stack([x1, y1, x2, y2], axis=1)[valid].tolist()
+    scores_all = confs[keep][valid].astype(float).tolist()
+    class_ids = class_ids[keep][valid].tolist()
 
     kept = nms(boxes_img, scores_all, IOU_THRESHOLD)
 
     # Sort left-to-right
     kept_sorted = sorted(kept, key=lambda i: boxes_img[i][0])
 
-    # Deduplicate by x-center proximity (same card, two overlapping detections)
-    min_dx_px = img_w * MIN_DX
-    deduped = []
-    for i in kept_sorted:
-        cx = (boxes_img[i][0] + boxes_img[i][2]) / 2
-        if any(abs(cx - (boxes_img[j][0] + boxes_img[j][2]) / 2) < min_dx_px for j in deduped):
-            continue
-        deduped.append(i)
-
     results = []
-    for i in deduped:
+    for i in kept_sorted:
         x1, y1, x2, y2 = boxes_img[i]
         results.append({
             "rank": RANKS[class_ids[i]],
@@ -205,7 +213,7 @@ def main():
         "card_confidences": confs,
         "per_card_conf": confs,
         "stage_used": "yolo",
-        "model_version": "yolo-v1",
+        "model_version": model_version(model_path),
         "stable_frames": 1,
         "latency_ms": int((time.perf_counter() - start_ts) * 1000),
         "n_cards_expected": None,

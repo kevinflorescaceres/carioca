@@ -1,0 +1,106 @@
+# Carioca on the Pantheon VPS with Kamal 2. Secrets are not here: see .kamal/secrets.
+service: carioca
+image: carioca
+
+servers:
+  web:
+    hosts:
+      - 213.136.85.175
+    options:
+      # Puma + two sidecar workers, each holding the ONNX model: ~730 MB measured locally.
+      memory: 1g
+
+ssh:
+  user: deploy
+
+# Kamal's local registry: the image travels to the VPS over an SSH tunnel, no GHCR or tokens.
+registry:
+  server: localhost:5555
+
+builder:
+  arch: amd64
+  # Build from the working tree, not a git clone: the model (models/card_rank_yolo_v5.onnx) is
+  # gitignored and only exists on this machine. Deploy with a clean tree, or uncommitted changes ship too.
+  context: .
+
+proxy:
+  # Let's Encrypt, so the DNS record must be grey-clouded (DNS only) in Cloudflare.
+  ssl: true
+  host: carioca.florescaceres.cl
+  app_port: 4567
+  healthcheck:
+    path: /up
+  # Photos are ~250 KB and a recognition takes ~0.1-0.5 s; the default 30 s is plenty.
+
+env:
+  clear:
+    CONTACT_EMAIL: carioca@florescaceres.cl
+  secret:
+    - DATABASE_URL
+    - SESSION_SECRET
+    # Kept out of this public file: the admins' emails
+    - ADMIN_EMAILS
+
+# Photos stored with consent. Without this volume they'd vanish on every deploy.
+volumes:
+  - /home/deploy/carioca-uploads:/app/app/public/uploads
+
+accessories:
+  db:
+    image: postgres:16
+    host: 213.136.85.175
+    # No `port`: Postgres is only reachable inside Docker's `kamal` network, as carioca-db:5432.
+    # Publishing it would bypass ufw.
+    env:
+      clear:
+        POSTGRES_USER: carioca
+        POSTGRES_DB: carioca
+      secret:
+        - POSTGRES_PASSWORD
+    directories:
+      - data:/var/lib/postgresql/data
+
+  # Daily pg_dump to Cloudflare R2, as in Camorra and Hattrick. Image pinned by digest: S3_PREFIX
+  # has no default and backup.sh runs with `set -u`, so it must always be set.
+  # Run it by hand: kamal accessory exec backup --reuse "sh backup.sh"
+  backup:
+    image: eeshugerman/postgres-backup-s3@sha256:cfcaa57732c13d0724312a2eea1ad3e385f5ed049de3c626d1ef28ecc13cdddb
+    host: 213.136.85.175
+    env:
+      clear:
+        SCHEDULE: "@daily"            # 00:00 UTC
+        BACKUP_KEEP_DAYS: "30"
+        POSTGRES_HOST: carioca-db
+        POSTGRES_DATABASE: carioca
+        POSTGRES_USER: carioca
+        S3_BUCKET: pantheon-backups
+        S3_PREFIX: carioca
+        S3_REGION: auto
+        S3_S3V4: "yes"
+      secret:
+        - POSTGRES_PASSWORD
+        - S3_ENDPOINT
+        - S3_ACCESS_KEY_ID
+        - S3_SECRET_ACCESS_KEY
+
+  # Daily mirror of the consented photos to R2 (carioca/uploads). `sync`, not `copy`: when a game
+  # revokes consent its photos must leave the backup too (the privacy page promises it within a day).
+  # --max-delete caps the damage if the volume ever comes up empty: rclone refuses to mirror a wipe.
+  # Run it by hand: kamal accessory exec photos --reuse "rclone sync /data r2:pantheon-backups/carioca/uploads --max-delete 200 -v"
+  photos:
+    image: rclone/rclone:1.70.3
+    host: 213.136.85.175
+    volumes:
+      - /home/deploy/carioca-uploads:/data:ro
+    options:
+      entrypoint: /bin/sh
+    cmd: '-c "while true; do rclone sync /data r2:pantheon-backups/carioca/uploads --max-delete 200 -v; sleep 86400; done"'
+    env:
+      clear:
+        RCLONE_CONFIG_R2_TYPE: s3
+        RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+        RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
+      secret:
+        - RCLONE_CONFIG_R2_ENDPOINT
+        - RCLONE_CONFIG_R2_ACCESS_KEY_ID
+        - RCLONE_CONFIG_R2_SECRET_ACCESS_KEY

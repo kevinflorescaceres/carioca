@@ -23,9 +23,13 @@
         is_mismatch = confirmed.sort != predicted.sort
       %>
       <div class="label-row<%= ' is-mismatch' if is_mismatch %>">
-        <a class="label-photo" href="<%= s.image_path %>" target="_blank" rel="noopener">
-          <img src="<%= s.image_path %>" alt="Muestra #<%= s.id %>" loading="lazy">
-        </a>
+        <% if s.image_path %>
+          <a class="label-photo" href="<%= s.image_path %>" target="_blank" rel="noopener">
+            <img src="<%= s.image_path %>" alt="Muestra #<%= s.id %>" loading="lazy">
+          </a>
+        <% else %>
+          <div class="label-photo label-photo-empty small muted">Sin foto (la partida no guarda fotos)</div>
+        <% end %>
         <div class="label-info">
           <div class="label-meta-row">
             <span class="label-id">#<%= s.id %></span>

@@ -1,0 +1,12 @@
+# What production runs: the vision sidecar and the OCR/ONNX strategies (lib/*.py).
+# No torch: it is only needed to train, and with its CUDA libraries it adds ~4.6 GB.
+# The Docker image installs this file; requirements-vision.txt is for local training.
+
+numpy==2.4.6
+opencv-python-headless==4.13.0.92
+onnxruntime==1.26.0
+
+# FastAPI vision sidecar (lib/card_vision_server.py)
+fastapi==0.115.12
+uvicorn[standard]==0.34.3
+python-multipart==0.0.20

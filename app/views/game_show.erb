@@ -100,7 +100,7 @@
         <p class="warn">Este jugador debe marcarse como ganador para cerrar la ronda (0 puntos).</p>
       <% end %>
 
-      <form method="post" action="<%= game_path(@game) %>/rounds/player/confirm_cards" enctype="multipart/form-data" class="form" id="player-submit-form" data-ajax>
+      <form method="post" action="<%= game_path(@game) %>/rounds/player/confirm_cards" enctype="multipart/form-data" class="form" id="player-submit-form" data-photo-consent="<%= @game.photo_consent ? '1' : '0' %>" data-ajax>
         <input type="hidden" id="game_id" value="<%= @game.public_slug || @game.id %>" />
         <% unless @force_winner_for_current %>
           <div class="field-label">
@@ -134,6 +134,10 @@
           </div>
           <canvas id="scanner_capture" style="display:none;"></canvas>
           <p class="small scanner-status" id="scanner_status">Iniciando cámara…</p>
+          <p class="small muted photo-consent-note">
+            <% if @game.photo_consent %>Las fotos se guardan para mejorar el reconocimiento.<% else %>Las fotos se analizan y se descartan; no se guardan.<% end %>
+            <a href="#photo-consent">Cambiar</a>
+          </p>
           <div id="scanner_result" class="scanner-result" style="display:none;">
             <p id="scanner_result_cards" class="photo-result-ranks"></p>
             <div class="action-row">
@@ -211,6 +215,21 @@
   </section>
 <% end %>
 
+<section class="card photo-consent-card" id="photo-consent">
+  <h3>Fotos de las manos</h3>
+  <form method="post" action="<%= game_path(@game) %>/photo_consent" class="form">
+    <label class="choice-item consent-choice">
+      <input type="checkbox" name="photo_consent" value="1" <%= 'checked' if @game.photo_consent %> />
+      <span>Guardar las fotos para mejorar el reconocimiento de cartas</span>
+    </label>
+    <p class="small muted">
+      <% if @game.photo_consent %>Si la desmarcas, se borran las fotos ya guardadas de esta partida.<% else %>Ahora cada foto se analiza y se descarta al instante.<% end %>
+      <a href="/privacidad">Privacidad</a>
+    </p>
+    <button class="btn tertiary" type="submit">Guardar preferencia</button>
+  </form>
+</section>
+
 <section class="card">
   <h3>Resumen por ronda</h3>
   <p class="small">Puntos de ronda y acumulado por jugador.</p>
@@ -243,7 +262,7 @@
                 <span class="small">cartas: <%= cards.join(', ') %></span>
               <% end %>
               <% if rs.hand_photo_path %>
-                <a class="small" href="<%= rs.hand_photo_path %>" target="_blank">foto</a>
+                <a class="small" href="<%= game_photo_url(@game, rs.hand_photo_path) %>" target="_blank" rel="noopener">foto</a>
               <% end %>
             </div>
           <% end %>
@@ -437,7 +456,7 @@
         fd.append('entry_mode', 'scanner');
         fd.append('cards_confirmed', scannerStableCards.join(', '));
         fd.append('confidence', String(scannerConfidence));
-        if (blob) fd.append('photo', blob, 'scanner_snap.jpg');
+        if (blob && form.dataset.photoConsent === '1') fd.append('photo', blob, 'scanner_snap.jpg');
 
         var cur = document.getElementById('page-content');
         if (cur) cur.classList.add('is-navigating');

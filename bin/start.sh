@@ -1,6 +1,9 @@
 #!/bin/sh
-# Docker entrypoint: start vision sidecar in background, then web server in foreground.
+# Docker entrypoint: run pending migrations, start the vision sidecar in the background,
+# then the web server in the foreground.
 set -e
+
+bundle exec ruby db/migrate.rb
 
 .venv/bin/python -m uvicorn lib.card_vision_server:app \
   --host 127.0.0.1 --port 5001 --workers 2 \

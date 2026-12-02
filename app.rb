@@ -87,7 +87,7 @@ TITLE_API_PATTERNS = [
 ].freeze
 
 before do
-  pass if request.path_info.start_with?('/uploads/')
+  pass if request.path_info.start_with?('/uploads/') || request.path_info == '/up'
 
   Game.where(user_id: nil).where { guest_expires_at <= Time.now }.delete
   session.delete('round_wizards')
@@ -186,6 +186,44 @@ helpers do
     format(TITLE_API_PATTERNS.sample, word: word)
   end
 
+  # Hand photos live under app/public/uploads but are never served as static files (see static!
+  # below): players reach them through their game (/games/:id/photos/:file), admins through
+  # /uploads/:game_id/:file. They are only stored when the game has photo_consent.
+  def static!(options = {})
+    return if request.path_info.start_with?('/uploads/')
+
+    super
+  end
+
+  def admin?
+    return false unless current_user
+
+    ENV.fetch('ADMIN_EMAILS', '').split(',').map { |e| e.strip.downcase }.include?(current_user.email.to_s.downcase)
+  end
+
+  def require_admin!
+    halt 404 unless admin?
+  end
+
+  def upload_absolute_path(photo_path)
+    File.join(settings.public_folder, photo_path.to_s.sub(%r{^/}, ''))
+  end
+
+  def game_photo_url(game, photo_path)
+    return nil if photo_path.to_s.empty?
+
+    "#{game_path(game)}/photos/#{File.basename(photo_path)}"
+  end
+
+  def send_upload(game_id, file)
+    halt 404 unless file.to_s.match?(/\A[\w.-]+\z/)
+
+    path = upload_absolute_path("/uploads/#{game_id.to_i}/#{file}")
+    halt 404 unless File.file?(path)
+    cache_control :private, max_age: 3600
+    send_file path
+  end
+
   def store_photo(upload, game_id, round_number, player_position)
     return nil unless upload && upload[:tempfile]
 
@@ -199,7 +237,37 @@ helpers do
     "/uploads/#{game_id}/#{name}"
   end
 
-  def detect_cards_from_inputs(game_id:, round_number:, player_position:, photo_upload:, manual_cards_text:)
+  # Stores the photo only when the game opted in. Returns nil otherwise: callers analyze the
+  # upload's temp file, which Rack deletes after the request.
+  def store_photo_with_consent(game, upload, round_number, player_position)
+    return nil unless game.photo_consent
+
+    store_photo(upload, game.id, round_number, player_position)
+  end
+
+  # Revoking consent deletes the photos already stored for the game. The rounds and training
+  # samples stay, without image.
+  def delete_game_photos!(game)
+    round_ids = game.rounds_dataset.select(:id)
+    scores = RoundScore.where(round_id: round_ids).exclude(hand_photo_path: nil)
+    samples = CardTrainingSample.where(game_id: game.id).exclude(image_path: nil)
+    paths = scores.select_map(:hand_photo_path) + samples.select_map(:image_path)
+
+    wizard = game_round_wizard(game.id)
+    if wizard && wizard['pending_photo']
+      paths += wizard['pending_photo'].values.map { |p| p['photo_path'] }.compact
+      wizard['pending_photo'].each_value { |p| p['photo_path'] = nil }
+      set_game_round_wizard(game.id, wizard)
+    end
+
+    paths.uniq.each { |p| FileUtils.rm_f(upload_absolute_path(p)) }
+    scores.update(hand_photo_path: nil, updated_at: now)
+    samples.update(image_path: nil, updated_at: now)
+    folder = File.join(settings.public_folder, 'uploads', game.id.to_s)
+    Dir.rmdir(folder) if Dir.exist?(folder) && Dir.empty?(folder)
+  end
+
+  def detect_cards_from_inputs(game:, round_number:, player_position:, photo_upload:, manual_cards_text:)
     manual_cards = CardScoring.parse_cards(manual_cards_text)
     if manual_cards.any?
       return {
@@ -207,7 +275,7 @@ helpers do
         source: 'manual',
         error: nil,
         raw_text: manual_cards_text.to_s.strip,
-        photo_path: store_photo(photo_upload, game_id, round_number, player_position),
+        photo_path: store_photo_with_consent(game, photo_upload, round_number, player_position),
         overall_confidence: 1.0,
         card_confidences: Array.new(manual_cards.size, 1.0),
         needs_confirmation: false,
@@ -224,7 +292,7 @@ helpers do
       }
     end
 
-    photo_path = store_photo(photo_upload, game_id, round_number, player_position)
+    has_photo = photo_upload && photo_upload[:tempfile]
     return {
       cards: [],
       source: nil,
@@ -244,10 +312,11 @@ helpers do
       n_cards_expected: nil,
       n_cards_pred: 0,
       per_card_conf: []
-    } unless photo_path
+    } unless has_photo
 
-    absolute_path = File.join(settings.public_folder, photo_path.sub(%r{^/}, ''))
-    recognition = CardRecognizer.from_image(absolute_path)
+    photo_path = store_photo_with_consent(game, photo_upload, round_number, player_position)
+    analysis_path = photo_path ? upload_absolute_path(photo_path) : photo_upload[:tempfile].path
+    recognition = CardRecognizer.from_image(analysis_path)
     {
       cards: recognition.cards,
       source: recognition.source,
@@ -421,8 +490,9 @@ helpers do
 
   def record_card_training_sample(game:, round:, round_score:, player_position:, rdata:)
     return unless %w[photo scanner].include?(rdata['entry_mode'])
-    return if rdata['photo_path'].to_s.empty?
 
+    # Without photo consent the sample has no image (image_path NULL) but still records the
+    # confirmed vs predicted cards, which measure the model in production.
     CardTrainingSample.create(
       game_id: game.id,
       round_id: round.id,
@@ -430,7 +500,7 @@ helpers do
       round_number: round.round_number,
       round_type: round.round_type,
       player_position: player_position,
-      image_path: rdata['photo_path'],
+      image_path: rdata['photo_path'].to_s.empty? ? nil : rdata['photo_path'],
       confirmed_cards_json: JSON.generate(Array(rdata['cards'])),
       predicted_cards_json: JSON.generate(Array(rdata['predicted_cards'])),
       entry_mode: rdata['entry_mode'],
@@ -443,6 +513,11 @@ helpers do
       updated_at: now
     )
   end
+end
+
+# Health check for kamal-proxy: no database, no session work
+get '/up' do
+  'ok'
 end
 
 get '/' do
@@ -582,13 +657,13 @@ delete '/player_presets/:id' do
 end
 
 get '/admin/labels' do
-  require_auth!
+  require_admin!
   @samples = CardTrainingSample.order(Sequel.desc(:id)).all
   erb :labels
 end
 
 post '/admin/labels/:id' do
-  require_auth!
+  require_admin!
   sample = CardTrainingSample[params[:id].to_i]
   halt 404 unless sample
   cards = params[:cards].to_s.upcase.split(/[\s,]+/).map(&:strip).reject(&:empty?)
@@ -628,6 +703,7 @@ post '/games' do
     played_at: current_time,
     status: 'in_progress',
     guest_expires_at: guest_mode ? (current_time + (30 * 24 * 60 * 60)) : nil,
+    photo_consent: params['photo_consent'] == '1',
     rules_json: JSON.generate(parse_rules(params)),
     round_templates_json: JSON.generate(rounds),
     created_at: current_time,
@@ -784,7 +860,7 @@ post '/games/:id/rounds/player/confirm_cards' do
 
       photo_path = nil
       if params['photo'] && params['photo'][:tempfile]
-        photo_path = store_photo(params['photo'], game.id, wizard['round_number'].to_i, player.position)
+        photo_path = store_photo_with_consent(game, params['photo'], wizard['round_number'].to_i, player.position)
       end
 
       pdata['cards'] = cards
@@ -899,7 +975,7 @@ post '/games/:id/rounds/player/detect_cards' do
 
   started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
   detection = detect_cards_from_inputs(
-    game_id: game.id,
+    game: game,
     round_number: wizard['round_number'].to_i,
     player_position: player.position,
     photo_upload: params['photo'],
@@ -972,6 +1048,28 @@ post '/games/:id/rounds/player/scan_frame' do
   ensure
     File.delete(tmp_path) rescue nil
   end
+end
+
+post '/games/:id/photo_consent' do
+  game = find_game!(params[:id])
+  consent = params['photo_consent'] == '1'
+  delete_game_photos!(game) if game.photo_consent && !consent
+  game.update(photo_consent: consent, updated_at: now)
+  redirect game_path(game)
+end
+
+get '/games/:id/photos/:file' do
+  game = find_game!(params[:id])
+  send_upload(game.id, params[:file])
+end
+
+get '/uploads/:game_id/:file' do
+  require_admin!
+  send_upload(params[:game_id], params[:file])
+end
+
+get '/privacidad' do
+  erb :privacy
 end
 
 post '/games/:id/rounds/player/analyze' do

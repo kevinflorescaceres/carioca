@@ -1,0 +1,28 @@
+<section class="card privacy-page">
+  <h2>Privacidad</h2>
+
+  <h3>Fotos de las manos</h3>
+  <p>Para reconocer las cartas, la cámara o la foto se analiza en nuestro servidor.</p>
+  <ul>
+    <li><strong>Por defecto no guardamos ninguna foto.</strong> Cada imagen se analiza y se descarta al instante, y lo mismo pasa con los cuadros que envía la cámara mientras escanea.</li>
+    <li>Si en una partida marcas <em>Guardar las fotos para mejorar el reconocimiento de cartas</em>, guardamos las fotos de esa partida y las usamos para entrenar el reconocimiento de cartas. Solo las ven quienes tienen el enlace de la partida y quien mantiene la aplicación. Se conservan aunque la partida se borre; desde ese momento, para que las borremos, escríbenos.</li>
+    <li>Puedes desmarcar esa opción cuando quieras desde la partida: las fotos ya guardadas de esa partida se borran del servidor en ese momento, y de las copias de seguridad en menos de un día.</li>
+    <li>De cada mano registrada con la cámara guardamos, sin imagen, qué cartas reconoció el sistema y cuáles confirmaste. Sirve para medir cuánto acierta, y se conserva aunque la partida se borre.</li>
+  </ul>
+
+  <h3>Partidas y cuentas</h3>
+  <ul>
+    <li>Guardamos lo que escribes en la partida: su título, los nombres de los jugadores y los puntajes.</li>
+    <li>Las partidas de invitado se borran 30 días después de crearse.</li>
+    <li>Si creas una cuenta, guardamos tu nombre, tu correo y un hash de tu contraseña (nunca la contraseña). Si entras con Google, guardamos tu nombre, tu correo y el identificador de tu cuenta de Google.</li>
+    <li>Usamos una cookie de sesión para mantenerte conectado. No usamos cookies de publicidad ni de seguimiento.</li>
+  </ul>
+
+  <h3>Dónde se guardan</h3>
+  <p>En un servidor propio en Alemania y en sus copias de seguridad.</p>
+
+  <% unless ENV['CONTACT_EMAIL'].to_s.strip.empty? %>
+    <h3>Contacto</h3>
+    <p>Para pedir que borremos tus datos o tus fotos, escribe a <a href="mailto:<%= ENV['CONTACT_EMAIL'].strip %>"><%= ENV['CONTACT_EMAIL'].strip %></a>.</p>
+  <% end %>
+</section>

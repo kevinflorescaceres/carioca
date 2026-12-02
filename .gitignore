@@ -29,3 +29,6 @@ data/*
 data/dataset/splits/
 *.zip
 *.cache
+
+# Held-out test set: rebuilt with tools/build_holdout_set.py, photos backed up to R2
+data/eval/holdout/

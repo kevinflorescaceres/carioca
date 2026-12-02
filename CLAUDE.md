@@ -48,12 +48,25 @@ Confirmed player input is stored in `card_training_samples` and feeds the traini
 
 ## Gotchas
 
-- `models/` and most of `data/` are gitignored: the ONNX models exist only on this machine. `.dockerignore`
-  also excludes `models/*.onnx`, so a Docker image has no model and `model`/`yolo` can't work in it yet.
-- The Docker image runs `bin/start.sh`: sidecar in the background (127.0.0.1:5001), Puma in the foreground on
-  `${PORT:-4567}`. It does not run migrations.
+- `models/` and most of `data/` are gitignored: they exist only on this machine, backed up to R2 with
+  `tools/backup_to_r2.sh`. The image bundles only `models/card_rank_yolo_v5.onnx`, in its own layer, so it has to
+  be built from this working tree, not from a git clone. Switching models means changing the filename in three
+  places: `CARD_MODEL_PATH` and the `COPY models/...` line in the `Dockerfile`, and the `!models/...` line in
+  `.dockerignore`.
+- The image installs `requirements-runtime.txt` (no torch); `requirements-vision.txt` is for local training.
+  `CARD_ONNX_THREADS` (4 in the `Dockerfile`) matters: without it ONNX Runtime sizes its pool from the host's
+  cores and a detection under a CPU limit went from ~115 ms to ~500 ms.
+- The Docker image runs `bin/start.sh`: pending migrations, then the sidecar in the background (127.0.0.1:5001)
+  and Puma in the foreground on `${PORT:-4567}`.
 - Without `SESSION_SECRET` the app uses a fixed development seed.
-- Uploaded photos are saved to local disk and are lost when the container is recreated.
+- **Hand photos are stored only with consent** (`games.photo_consent`, chosen when creating the game and
+  editable on the game page; revoking it deletes that game's photos). Without consent the photo is analyzed from
+  the upload's temp file and discarded, and the training sample is saved with `image_path` NULL. Scanner frames
+  are never stored. Any new place that receives a photo must go through `store_photo_with_consent`.
+- Photos live in `app/public/uploads/` but are never served statically (`static!` is overridden): players see
+  them at `/games/:id/photos/:file`, admins at `/uploads/:game_id/:file`. They are lost when the container is
+  recreated unless that folder is a volume.
+- `/admin/labels` is admin-only (`ADMIN_EMAILS`); signup is open, so `require_auth!` alone is not enough there.
 
 ## Environment variables
 
@@ -67,6 +80,9 @@ Confirmed player input is stored in `card_training_samples` and feeds the traini
 | `CARD_MODEL_PATH` | ONNX model path (web and sidecar) | none |
 | `VISION_SERVER_URL` | Sidecar URL for `yolo` | unset (subprocess) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google OAuth | disabled if absent |
+| `ADMIN_EMAILS` | Comma-separated emails allowed into `/admin/labels` and `/uploads/...` | nobody |
+| `CONTACT_EMAIL` | Contact shown on `/privacidad` | sentence hidden |
+| `CARD_ONNX_THREADS` | ONNX Runtime threads per sidecar worker | all host cores (4 in the image) |
 
 <!-- PANTHEON:INICIO -->
 ## Ficha de despliegue (Pantheon)
