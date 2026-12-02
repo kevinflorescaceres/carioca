@@ -34,6 +34,7 @@ FROM ruby:3.3-slim
 ENV BUNDLE_PATH=/usr/local/bundle \
     PYTHON_BIN=/app/.venv/bin/python \
     RACK_ENV=production \
+    CARD_RECOG_STRATEGY=yolo \
     VISION_SERVER_URL=http://127.0.0.1:5001 \
     CARD_MODEL_PATH=/app/models/card_rank_yolo_v5.onnx \
     CARD_ONNX_THREADS=4
