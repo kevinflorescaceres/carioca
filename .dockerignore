@@ -3,8 +3,12 @@
 db/*.sqlite3
 log/*
 app/public/uploads/*
-data/synthetic/images/*
-data/dataset/splits/*
-models/*.onnx
+# Training data, runs and PyTorch weights: GBs that production doesn't use
+data/
+runs/
+*.pt
+# Only the model production uses; the rest of models/ stays out
+models/*
+!models/card_rank_yolo_v5.onnx
 tmp
 .git

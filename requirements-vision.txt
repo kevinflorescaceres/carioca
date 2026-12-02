@@ -1,4 +1,5 @@
-# Vision/OCR dependencies used by the current card-recognition pipeline.
+# Local development and training: everything in requirements-runtime.txt plus torch and onnx.
+# The Docker image uses requirements-runtime.txt instead.
 # Install with:
 #   .venv/bin/python -m pip install -r requirements-vision.txt
 
